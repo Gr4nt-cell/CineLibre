@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NetMirror Intro</title>
+<style>
+:root{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const SRC='nm_n_logo.jpg';
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const img=new Image();
+let ready=false,bg='#000',glow,W=0,H=0,dpr=1,base=1,t0=0,running=false,finished=false,DUR=5.2;
+const cl=x=>Math.max(0,Math.min(1,x)),seg=(t,a,b)=>cl((t-a)/(b-a)),out=u=>1-Math.pow(1-u,3);
+const COL=['255,20,40','255,60,90','210,20,150','130,40,230','70,90,255','255,140,40'];
+let seed=7;
+const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const streaks=Array.from({length:170},()=>({x:rnd(),w:.6+rnd()*rnd()*5,c:COL[(rnd()*COL.length)|0],a:.25+rnd()*.75,ph:rnd()*6.28,sp:3+rnd()*9}));
+
+function notifyDone(){
+  if(finished)return;
+  finished=true;
+  try{if(AC&&AC.state==='running')AC.close().catch(()=>{});}catch(e){}
+  try{
+    if(window.NMIntro&&typeof window.NMIntro.onFinish==='function'){
+      window.NMIntro.onFinish();
+    }
+  }catch(e){}
+}
+
+function resize(){
+  dpr=Math.min(window.devicePixelRatio||1,2);
+  W=window.innerWidth||document.documentElement.clientWidth||360;
+  H=window.innerHeight||document.documentElement.clientHeight||800;
+  cv.width=Math.max(1,Math.round(W*dpr));
+  cv.height=Math.max(1,Math.round(H*dpr));
+  if(ready&&img.naturalWidth>0&&img.naturalHeight>0){
+    base=Math.min(W*.6/img.naturalWidth,H*.5/img.naturalHeight);
+  }
+  paint(running?(performance.now()-t0)/1000:0);
+}
+window.addEventListener('resize',resize);
+
+img.onload=()=>{
+  const iw=img.naturalWidth,ih=img.naturalHeight;
+  const g=document.createElement('canvas');
+  g.width=40;g.height=Math.max(1,Math.round(40*ih/iw));
+  g.getContext('2d').drawImage(img,0,0,g.width,g.height);
+  glow=document.createElement('canvas');
+  glow.width=320;glow.height=Math.max(1,Math.round(320*ih/iw));
+  const gx=glow.getContext('2d');
+  gx.imageSmoothingQuality='high';
+  gx.drawImage(g,0,0,glow.width,glow.height);
+  bg='#000';
+  ready=true;
+  resize();
+  start();
+};
+img.onerror=()=>{notifyDone();};
+img.src=SRC;
+
+function part(x,y,w,h){
+  if(h<.5)return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x,y,w,h);
+  ctx.clip();
+  ctx.drawImage(img,0,0);
+  ctx.restore();
+}
+
+function paint(t){
+  if(!ready)return;
+  const iw=img.naturalWidth,ih=img.naturalHeight;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.globalCompositeOperation='source-over';
+  ctx.globalAlpha=1;
+  ctx.fillStyle=bg;
+  ctx.fillRect(0,0,W,H);
+  if(t<0.5&&!running){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);return;}
+  const build=seg(t,.5,1.9),zu=seg(t,2.5,4.3);
+  const zs=Math.exp(Math.log(9)*Math.pow(zu,2.2));
+  const br=1+.025*Math.sin(seg(t,1.9,2.5)*Math.PI);
+  const s=base*(.9+.1*out(build))*br*zs;
+  const iconA=1-seg(t,3.6,4.3);
+  const pulse=1+.35*Math.sin(seg(t,1.9,2.6)*Math.PI);
+  ctx.save();
+  ctx.translate(W/2,H/2);
+  ctx.scale(s,s);
+  ctx.translate(-iw/2,-ih/2);
+  ctx.globalCompositeOperation='lighter';
+  ctx.globalAlpha=Math.min(1,build*.9*pulse)*iconA*.8;
+  ctx.drawImage(glow,-iw*.12,-ih*.12,iw*1.24,ih*1.24);
+  ctx.globalCompositeOperation='lighten';
+  ctx.globalAlpha=iconA;
+  const L=iw*.342,R=iw*.646;
+  const pL=out(seg(t,.5,1.1)),pD=out(seg(t,.95,1.6)),pR=out(seg(t,1.35,1.9));
+  part(0,0,L+2,ih*pL);
+  part(L-2,0,R-L+4,ih*pD);
+  part(R-2,ih*(1-pR),iw-R+2,ih*pR+1);
+  ctx.restore();
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const k=seg(t,3,3.8)*(1-seg(t,4.2,4.9));
+  if(k>0){
+    ctx.globalCompositeOperation='lighter';
+    const rg=ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*.7);
+    rg.addColorStop(0,`rgba(255,30,60,${.55*k})`);
+    rg.addColorStop(.5,`rgba(150,20,200,${.25*k})`);
+    rg.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.globalAlpha=1;
+    ctx.fillStyle=rg;
+    ctx.fillRect(0,0,W,H);
+    for(const q of streaks){
+      const a=k*q.a*(.55+.45*Math.sin(t*q.sp+q.ph))*.55;
+      ctx.fillStyle=`rgba(${q.c},${a})`;
+      ctx.fillRect(q.x*W,0,q.w*(1+zu*2),H);
+    }
+  }
+  ctx.globalCompositeOperation='source-over';
+  const f=seg(t,4.4,5);
+  if(f>0){ctx.fillStyle=`rgba(0,0,0,${f})`;ctx.fillRect(0,0,W,H);}
+}
+
+function loop(){
+  if(!running)return;
+  const t=(performance.now()-t0)/1000;
+  if(t>=DUR){
+    running=false;
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle='#000';
+    ctx.fillRect(0,0,cv.width,cv.height);
+    notifyDone();
+    return;
+  }
+  paint(t);
+  requestAnimationFrame(loop);
+}
+
+let AC;
+function sound(){
+  try{
+    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    if(AC.state==='suspended')AC.resume().catch(()=>{});
+    const n=AC.currentTime+.05,m=AC.createGain();
+    m.gain.value=.9;
+    m.connect(AC.destination);
+    const hit=(at,f0,f1,dur,g)=>{
+      const o=AC.createOscillator(),gg=AC.createGain();
+      o.type='sine';
+      o.frequency.setValueAtTime(f0,n+at);
+      o.frequency.exponentialRampToValueAtTime(f1,n+at+dur);
+      gg.gain.setValueAtTime(0,n+at);
+      gg.gain.linearRampToValueAtTime(g,n+at+.02);
+      gg.gain.exponentialRampToValueAtTime(.001,n+at+dur);
+      o.connect(gg);gg.connect(m);
+      o.start(n+at);o.stop(n+at+dur+.1);
+    };
+    hit(.55,100,45,1.5,.95);
+    hit(1.4,72,38,2,.95);
+    const lp=AC.createBiquadFilter();
+    lp.type='lowpass';
+    lp.frequency.setValueAtTime(120,n+2);
+    lp.frequency.exponentialRampToValueAtTime(2200,n+4.2);
+    const sg=AC.createGain();
+    sg.gain.setValueAtTime(0,n+2);
+    sg.gain.linearRampToValueAtTime(.22,n+4);
+    sg.gain.linearRampToValueAtTime(0,n+4.9);
+    lp.connect(sg);sg.connect(m);
+    [55,82.5,110.5].forEach(f=>{
+      const o=AC.createOscillator();
+      o.type='sawtooth';
+      o.frequency.value=f;
+      o.connect(lp);
+      o.start(n+2);o.stop(n+5);
+    });
+  }catch(e){}
+}
+
+function start(){
+  if(!ready||running||finished)return;
+  sound();
+  running=true;
+  t0=performance.now();
+  requestAnimationFrame(loop);
+}
+
+document.addEventListener('pointerdown',()=>{
+  try{if(AC&&AC.state!=='running')AC.resume().catch(()=>{});}catch(e){}
+  if(ready&&!running&&!finished)start();
+});
+resize();
+</script>
+</body>
+</html>
